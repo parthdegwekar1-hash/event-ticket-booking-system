@@ -1,6 +1,6 @@
 export type UserRole = 'user' | 'admin';
 export type EventStatus = 'active' | 'cancelled';
-export type BookingStatus = 'pending' | 'confirmed' | 'cancelled';
+export type BookingStatus = 'confirmed' | 'cancelled';
 
 export interface User {
   id: number;

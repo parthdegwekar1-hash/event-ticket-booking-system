@@ -192,11 +192,22 @@ describe('Event Ticket Booking UI', () => {
     fireEvent.change(screen.getByLabelText(/edit event venue/i), {
       target: { value: 'Updated Arena' },
     });
+    fireEvent.change(screen.getByLabelText(/edit total seats/i), {
+      target: { value: '120' },
+    });
+    fireEvent.change(screen.getByLabelText(/edit event code/i), {
+      target: { value: 'EVT-TECH-2027' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() => {
       expect(apiClient.updateEvent).toHaveBeenCalledWith(
         1,
-        expect.objectContaining({ venue: 'Updated Arena' }),
+        expect.objectContaining({
+          venue: 'Updated Arena',
+          totalSeats: 120,
+          eventCode: 'EVT-TECH-2027',
+          eventDate: expect.any(String),
+        }),
         'admin-jwt',
       );
     });

@@ -16,10 +16,14 @@ interface AdminPanelProps {
   onUpdateEvent: (
     eventId: number,
     payload: {
+      eventCode?: string;
       name?: string;
+      description?: string | null;
       venue?: string;
       category?: string;
+      eventDate?: string;
       ticketPrice?: number;
+      totalSeats?: number;
       status?: 'active' | 'cancelled';
     },
   ) => Promise<void>;
@@ -54,11 +58,14 @@ export function AdminPanel({
   const [totalSeats, setTotalSeats] = useState('50');
 
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [editCode, setEditCode] = useState('');
   const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
   const [editVenue, setEditVenue] = useState('');
   const [editCategory, setEditCategory] = useState('conference');
   const [editPrice, setEditPrice] = useState('');
   const [editDate, setEditDate] = useState('');
+  const [editSeats, setEditSeats] = useState('');
 
   const [seatInputs, setSeatInputs] = useState<Record<number, string>>({});
   const [selectedBookings, setSelectedBookings] = useState<{
@@ -87,19 +94,26 @@ export function AdminPanel({
 
   function startEdit(evt: EventItem) {
     setEditingId(evt.id);
+    setEditCode(evt.eventCode);
     setEditName(evt.name);
+    setEditDescription(evt.description ?? '');
     setEditVenue(evt.venue);
     setEditCategory(evt.category);
     setEditPrice(String(evt.ticketPrice));
     setEditDate(toLocalDatetimeInput(evt.eventDate));
+    setEditSeats(String(evt.totalSeats));
   }
 
   async function handleSaveEdit(eventId: number) {
     await onUpdateEvent(eventId, {
+      eventCode: editCode,
       name: editName,
+      description: editDescription || null,
       venue: editVenue,
       category: editCategory,
+      eventDate: new Date(editDate).toISOString(),
       ticketPrice: Number(editPrice),
+      totalSeats: Number(editSeats),
     });
     setEditingId(null);
   }
@@ -328,9 +342,35 @@ export function AdminPanel({
                   />
                   <div className="flex items-center gap-2">
                     <input
-                      type="hidden"
+                      type="datetime-local"
+                      aria-label="Edit event date"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
                       value={editDate}
+                      onChange={(e) => setEditDate(e.target.value)}
                     />
+                  </div>
+                  <input
+                    aria-label="Edit event code"
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                    value={editCode}
+                    onChange={(e) => setEditCode(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    aria-label="Edit total seats"
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                    value={editSeats}
+                    onChange={(e) => setEditSeats(e.target.value)}
+                  />
+                  <input
+                    aria-label="Edit event description"
+                    placeholder="Description"
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm md:col-span-2"
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                  />
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleSaveEdit(evt.id)}
