@@ -26,13 +26,6 @@ export function createBookingRouter(bookingService: BookingService, jwtSecret: s
     res.status(200).json(booking);
   });
 
-  router.post('/:id/confirm', async (req: AuthenticatedRequest, res) => {
-    const id = parseIdParam(req.params.id);
-    const { userId, role } = getAuthUser(req);
-    const booking = await bookingService.confirmBooking(id, { userId, role });
-    res.status(200).json(booking);
-  });
-
   router.post('/:id/cancel', async (req: AuthenticatedRequest, res) => {
     const id = parseIdParam(req.params.id);
     const { userId, role } = getAuthUser(req);

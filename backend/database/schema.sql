@@ -40,11 +40,19 @@ CREATE TABLE IF NOT EXISTS bookings (
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     total_amount NUMERIC(10, 2) NOT NULL
         CHECK (total_amount >= 0),
-    status VARCHAR(20) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'confirmed', 'cancelled')),
+    status VARCHAR(20) NOT NULL DEFAULT 'confirmed'
+        CHECK (status IN ('confirmed', 'cancelled')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Idempotent upgrade for databases created before bookings were limited to
+-- 'confirmed' / 'cancelled' (the spec has no pending state).
+UPDATE bookings SET status = 'confirmed' WHERE status = 'pending';
+ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_status_check;
+ALTER TABLE bookings
+    ADD CONSTRAINT bookings_status_check CHECK (status IN ('confirmed', 'cancelled'));
+ALTER TABLE bookings ALTER COLUMN status SET DEFAULT 'confirmed';
 
 CREATE INDEX IF NOT EXISTS idx_events_event_date ON events(event_date);
 CREATE INDEX IF NOT EXISTS idx_events_category ON events(category);

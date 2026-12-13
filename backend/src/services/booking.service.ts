@@ -10,24 +10,26 @@ export interface CreateBookingDto {
   quantity: number;
 }
 
+/** The authenticated user performing an action, taken from the verified JWT. */
 export interface ActorContext {
   userId: number;
   role: UserRole;
 }
 
+/**
+ * Booking use cases. Every operation that changes seat counts runs inside a
+ * single database transaction so seats and bookings can never drift apart.
+ */
 export interface BookingService {
   createBooking(userId: number, input: CreateBookingDto): Promise<BookingWithDetails>;
   getBookingById(id: number, actor: ActorContext): Promise<BookingWithDetails>;
   listUserBookings(userId: number): Promise<BookingWithDetails[]>;
   listEventBookings(eventId: number): Promise<BookingWithDetails[]>;
-  confirmBooking(id: number, actor: ActorContext): Promise<BookingWithDetails>;
   cancelBooking(id: number, actor: ActorContext): Promise<BookingWithDetails>;
 }
 
-function assertOwnerOrAdmin(ownerId: number, actor: ActorContext): void {
-  if (actor.role !== 'admin' && ownerId !== actor.userId) {
-    throw new ForbiddenError('You are not allowed to access this booking');
-  }
+function hasStarted(eventDate: Date): boolean {
+  return eventDate.getTime() <= Date.now();
 }
 
 export function createBookingService(
@@ -36,6 +38,14 @@ export function createBookingService(
   bookingRepo: BookingRepository,
 ): BookingService {
   return {
+    /**
+     * Books tickets for an event.
+     *
+     * The event row is locked with SELECT ... FOR UPDATE, so concurrent requests
+     * for the same event are processed one at a time. This is what prevents two
+     * buyers from both taking the last seat. The price is read inside the same
+     * transaction, so the stored total reflects the price at booking time.
+     */
     async createBooking(userId: number, input: CreateBookingDto): Promise<BookingWithDetails> {
       const createdId = await txRunner.runInTransaction(async (client) => {
         const event = await eventRepo.findByIdForUpdate(input.eventId, client);
@@ -45,7 +55,7 @@ export function createBookingService(
         if (event.status !== 'active') {
           throw new ConflictError('Cannot book tickets for a cancelled event');
         }
-        if (event.eventDate.getTime() <= Date.now()) {
+        if (hasStarted(event.eventDate)) {
           throw new ConflictError('Cannot book tickets for an event that has already started');
         }
         if (event.availableSeats < input.quantity) {
@@ -54,6 +64,7 @@ export function createBookingService(
           );
         }
 
+        // Defensive second check at the SQL level (available_seats >= quantity).
         const reserved = await eventRepo.reserveSeats(input.eventId, input.quantity, client);
         if (!reserved) {
           throw new ConflictError('Insufficient available seats');
@@ -81,12 +92,15 @@ export function createBookingService(
       return detail;
     },
 
+    /** Owners can view their own bookings; admins can view any booking. */
     async getBookingById(id: number, actor: ActorContext): Promise<BookingWithDetails> {
       const booking = await bookingRepo.findById(id);
       if (!booking) {
         throw new NotFoundError('Booking not found');
       }
-      assertOwnerOrAdmin(booking.userId, actor);
+      if (actor.role !== 'admin' && booking.userId !== actor.userId) {
+        throw new ForbiddenError('You are not allowed to access this booking');
+      }
       return booking;
     },
 
@@ -102,29 +116,14 @@ export function createBookingService(
       return bookingRepo.listByEvent(eventId);
     },
 
-    async confirmBooking(id: number, actor: ActorContext): Promise<BookingWithDetails> {
-      await txRunner.runInTransaction(async (client) => {
-        const existing = await bookingRepo.findByIdForUpdate(id, client);
-        if (!existing) {
-          throw new NotFoundError('Booking not found');
-        }
-        assertOwnerOrAdmin(existing.userId, actor);
-        if (existing.status === 'cancelled') {
-          throw new ConflictError('Cancelled bookings cannot be confirmed');
-        }
-        if (existing.status === 'confirmed') {
-          return;
-        }
-        await bookingRepo.updateStatus(id, 'confirmed', client);
-      });
-
-      const updated = await bookingRepo.findById(id);
-      if (!updated) {
-        throw new NotFoundError('Booking not found');
-      }
-      return updated;
-    },
-
+    /**
+     * Cancels a booking and returns its tickets to the event.
+     *
+     * Rules: only the user who made the booking may cancel it (admins included
+     * in that restriction), only before the event starts, and only once. The
+     * booking row is locked so two simultaneous cancel requests cannot both
+     * release seats.
+     */
     async cancelBooking(id: number, actor: ActorContext): Promise<BookingWithDetails> {
       await txRunner.runInTransaction(async (client) => {
         const existing = await bookingRepo.findByIdForUpdate(id, client);
@@ -142,7 +141,7 @@ export function createBookingService(
         if (!event) {
           throw new NotFoundError('Associated event not found');
         }
-        if (event.eventDate.getTime() <= Date.now()) {
+        if (hasStarted(event.eventDate)) {
           throw new ConflictError('Cannot cancel a booking after the event has started');
         }
 

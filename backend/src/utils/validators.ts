@@ -85,12 +85,15 @@ export const searchEventsQuerySchema = z
     { message: 'startDate cannot be after endDate' },
   );
 
+/**
+ * Ticket count must be a whole number >= 1. The upper bound (seats available)
+ * is enforced inside the booking transaction, where the current value is locked.
+ */
 export const bookTicketsSchema = z.object({
-  tickets: z.coerce
-    .number()
+  tickets: z
+    .number({ invalid_type_error: 'Ticket count must be a number' })
     .int('Ticket count must be a whole number')
-    .min(1, 'At least 1 ticket must be booked')
-    .max(50, 'Cannot book more than 50 tickets in one request'),
+    .min(1, 'At least 1 ticket must be booked'),
 });
 
 export const addSeatsSchema = z.object({
