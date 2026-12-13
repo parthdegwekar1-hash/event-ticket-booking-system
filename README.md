@@ -125,23 +125,26 @@ event-ticket-booking-system/
 | `POST` | `/api/bookings/:id/confirm` | Owner / Admin | Confirm a pending booking |
 | `POST` | `/api/bookings/:id/cancel` | Owner | Cancel booking before event starts & restore seats |
 
+### Design decisions worth noting
+* **Why row locking:** booking reads and locks the event row (`SELECT ... FOR UPDATE`) inside a transaction, so two buyers can never both take the last seat. The integration test proves this with parallel requests.
+* **Booking status:** only `confirmed` or `cancelled`, enforced by a PostgreSQL `CHECK` constraint as well as the TypeScript type.
+* **Event browsing is public:** `GET /api/events`, `/search` and `/:id` do not require a login so visitors can browse before signing up. Every write action (create, update, delete, add seats, book, cancel, my bookings) requires a JWT. This is a deliberate UX choice; requiring a token on the read endpoints is a one-line change in `event.routes.ts`.
+* **Delete vs cancel:** an event that already has bookings cannot be deleted (it would destroy booking history); admins cancel it instead.
+
 ## Test Report
 
-### Backend Suite (`cd backend && npm.cmd test` with `RUN_DB_TESTS=true`)
+### Backend Suite (`cd backend && npm.cmd run test:coverage` with `RUN_DB_TESTS=true`)
 * **Test Files:** `7 passed (7)`
-* **Tests:** `38 passed (38)`
-  * `tests/unit/validators.test.ts` — `11/11` passed
-  * `tests/unit/auth.utils.test.ts` — `5/5` passed
-  * `tests/unit/auth.service.test.ts` — `4/4` passed
-  * `tests/unit/event.service.test.ts` — `6/6` passed
-  * `tests/unit/booking.service.test.ts` — `5/5` passed
-  * `tests/unit/api.routes.test.ts` — `6/6` passed
-  * `tests/integration/booking.integration.test.ts` — `1/1` passed (real PostgreSQL 18 concurrency test: 5 parallel booking requests for 3 seats -> 3 confirmed, 2 `409 Conflict`, past-event rejection, `add-seats`, and seat restoration on cancel)
-* **Typecheck & Build:** `tsc --noEmit` and `tsc -p tsconfig.build.json` passed with 0 errors.
+* **Tests:** `44 passed (44)`
+  * Unit: validators, auth helpers, auth service, event service, booking service
+  * Route tests (Supertest): every `/api` endpoint, role checks, invalid ticket counts (`0`, `-1`, `1.5`, `"two"` all return `400` without touching seats), and error-to-HTTP mapping
+  * Integration (real PostgreSQL 18): 5 parallel booking requests for 3 seats -> exactly 3 confirmed and 2 `409 Conflict`; past-event booking rejected; `add-seats`; cancel restores seats; second cancel rejected with seats unchanged; DB constraint rejects any status other than `confirmed`/`cancelled`
+* **Coverage (v8):** Statements `77.09%` · Branches `74.5%` · Functions `85.54%` · Lines `77.09%` (services `84%`, utils `97.7%`, routes `82.8%`)
+* **Typecheck & Build:** `tsc --noEmit` and `tsc -p tsconfig.build.json` pass with 0 errors.
 
 ### Frontend Suite (`cd frontend && npm.cmd test && npm.cmd run build`)
 * **Test Files:** `1 passed (1)`
-* **Tests:** `2 passed (2)` (`tests/App.test.tsx`: category filtering, started-event button disablement, booking & cancellation flow, and Admin edit-event & add-seats UI)
+* **Tests:** `2 passed (2)` (`tests/App.test.tsx`: category filtering, started-event button disablement, booking & cancellation flow, and Admin full edit-event & add-seats UI)
 * **Typecheck & Production Build:** `tsc --noEmit` and `vite build` passed (`dist/assets/index-*.css` Tailwind bundle + JS bundle).
 
 ## Screenshots
@@ -154,7 +157,10 @@ event-ticket-booking-system/
 ## My AI Usage
 
 ### AI Tools Used
-* **Google Antigravity (Gemini):** Used as an interactive coding and TDD pairing assistant inside the local workspace.
+* **Google Antigravity** (agentic coding assistant in the IDE), using two models during the session:
+  * **Gemini** for most of the initial build: schema fixes, backend, frontend, and the first round of fixes against the spec.
+  * **Claude** for the final audit against the PDF and the last round of fixes (booking status restricted to confirmed/cancelled, removing the ticket cap, full admin edit form, double-cancel test, coverage report, doc comments).
+* Commits are co-authored with the model that did the work (`Co-authored-by: Gemini` or `Co-authored-by: Claude`).
 
 ### How AI Was Used
 1. **Architecture & Schema Review:** Inspected the starter files, identified invalid `<CodeBlock>` tags in `backend/database/schema.sql`, empty `backend/package.json`, and Windows PostgreSQL 18 connectivity setup.
