@@ -26,6 +26,7 @@ export const createEventSchema = z.object({
   name: trimmedNonEmpty(2, 200, 'Event name'),
   description: z.string().trim().max(2000).optional().nullable(),
   venue: trimmedNonEmpty(2, 255, 'Venue'),
+  category: trimmedNonEmpty(2, 50, 'Category').toLowerCase(),
   eventDate: z.coerce.date({ invalid_type_error: 'Invalid event date' }),
   ticketPrice: z.coerce.number().min(0, 'Ticket price cannot be negative'),
   totalSeats: z.coerce.number().int().min(1, 'Total seats must be at least 1'),
@@ -33,9 +34,11 @@ export const createEventSchema = z.object({
 
 export const updateEventSchema = z
   .object({
+    eventCode: trimmedNonEmpty(2, 50, 'Event code').toUpperCase().optional(),
     name: trimmedNonEmpty(2, 200, 'Event name').optional(),
     description: z.string().trim().max(2000).optional().nullable(),
     venue: trimmedNonEmpty(2, 255, 'Venue').optional(),
+    category: trimmedNonEmpty(2, 50, 'Category').toLowerCase().optional(),
     eventDate: z.coerce.date({ invalid_type_error: 'Invalid event date' }).optional(),
     ticketPrice: z.coerce.number().min(0, 'Ticket price cannot be negative').optional(),
     totalSeats: z.coerce.number().int().min(1, 'Total seats must be at least 1').optional(),
@@ -46,19 +49,56 @@ export const updateEventSchema = z
   });
 
 export const listEventsQuerySchema = z.object({
-  search: z.string().trim().max(100).optional(),
+  includePast: z.coerce.boolean().optional(),
   status: z.enum(['active', 'cancelled']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-export const createBookingSchema = z.object({
-  eventId: z.coerce.number().int().positive('eventId must be a positive integer'),
-  quantity: z.coerce
+export const searchEventsQuerySchema = z
+  .object({
+    q: z.string().trim().max(100).optional(),
+    name: z.string().trim().max(100).optional(),
+    venue: z.string().trim().max(100).optional(),
+    category: z.string().trim().toLowerCase().max(50).optional(),
+    startDate: z.coerce.date({ invalid_type_error: 'Invalid startDate' }).optional(),
+    endDate: z.coerce.date({ invalid_type_error: 'Invalid endDate' }).optional(),
+    minPrice: z.coerce.number().min(0, 'minPrice cannot be negative').optional(),
+    maxPrice: z.coerce.number().min(0, 'maxPrice cannot be negative').optional(),
+    includePast: z.coerce.boolean().optional(),
+    status: z.enum(['active', 'cancelled']).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine(
+    (data) =>
+      data.minPrice === undefined ||
+      data.maxPrice === undefined ||
+      data.minPrice <= data.maxPrice,
+    { message: 'minPrice cannot be greater than maxPrice' },
+  )
+  .refine(
+    (data) =>
+      data.startDate === undefined ||
+      data.endDate === undefined ||
+      data.startDate <= data.endDate,
+    { message: 'startDate cannot be after endDate' },
+  );
+
+export const bookTicketsSchema = z.object({
+  tickets: z.coerce
     .number()
-    .int()
-    .min(1, 'Quantity must be at least 1')
+    .int('Ticket count must be a whole number')
+    .min(1, 'At least 1 ticket must be booked')
     .max(50, 'Cannot book more than 50 tickets in one request'),
+});
+
+export const addSeatsSchema = z.object({
+  seats: z.coerce
+    .number()
+    .int('Seats must be a whole number')
+    .min(1, 'Must add at least 1 seat')
+    .max(10000, 'Cannot add more than 10000 seats at once'),
 });
 
 export const positiveIntParamSchema = z.coerce

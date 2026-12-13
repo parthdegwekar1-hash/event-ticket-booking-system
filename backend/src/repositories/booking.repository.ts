@@ -17,6 +17,7 @@ interface BookingDetailRow extends BookingRow {
   event_code: string;
   event_name: string;
   venue: string;
+  category: string;
   event_date: Date;
   user_name?: string;
   user_email?: string;
@@ -65,6 +66,7 @@ function mapBookingDetail(row: BookingDetailRow): BookingWithDetails {
     eventCode: row.event_code,
     eventName: row.event_name,
     venue: row.venue,
+    category: row.category,
     eventDate: new Date(row.event_date),
     ...(row.user_name !== undefined ? { userName: row.user_name } : {}),
     ...(row.user_email !== undefined ? { userEmail: row.user_email } : {}),
@@ -100,7 +102,7 @@ export function createBookingRepository(db: DbClient): BookingRepository {
       const result = await client.query<BookingDetailRow>(
         `SELECT b.id, b.booking_reference, b.user_id, b.event_id, b.quantity,
                 b.total_amount, b.status, b.created_at, b.updated_at,
-                e.event_code, e.name AS event_name, e.venue, e.event_date
+                e.event_code, e.name AS event_name, e.venue, e.category, e.event_date
          FROM bookings b
          JOIN events e ON e.id = b.event_id
          WHERE b.id = $1`,
@@ -123,7 +125,7 @@ export function createBookingRepository(db: DbClient): BookingRepository {
       const result = await db.query<BookingDetailRow>(
         `SELECT b.id, b.booking_reference, b.user_id, b.event_id, b.quantity,
                 b.total_amount, b.status, b.created_at, b.updated_at,
-                e.event_code, e.name AS event_name, e.venue, e.event_date
+                e.event_code, e.name AS event_name, e.venue, e.category, e.event_date
          FROM bookings b
          JOIN events e ON e.id = b.event_id
          WHERE b.user_id = $1
@@ -137,7 +139,7 @@ export function createBookingRepository(db: DbClient): BookingRepository {
       const result = await db.query<BookingDetailRow>(
         `SELECT b.id, b.booking_reference, b.user_id, b.event_id, b.quantity,
                 b.total_amount, b.status, b.created_at, b.updated_at,
-                e.event_code, e.name AS event_name, e.venue, e.event_date,
+                e.event_code, e.name AS event_name, e.venue, e.category, e.event_date,
                 u.name AS user_name, u.email AS user_email
          FROM bookings b
          JOIN events e ON e.id = b.event_id

@@ -14,6 +14,7 @@ export interface EventService {
   getEventById(id: number): Promise<Event>;
   createEvent(input: CreateEventInput): Promise<Event>;
   updateEvent(id: number, input: Omit<UpdateEventInput, 'availableSeats'>): Promise<Event>;
+  addSeats(id: number, seats: number): Promise<Event>;
   deleteEvent(id: number): Promise<void>;
 }
 
@@ -51,6 +52,13 @@ export function createEventService(
         throw new NotFoundError('Event not found');
       }
 
+      if (input.eventCode && input.eventCode !== existing.eventCode) {
+        const duplicate = await eventRepo.findByCode(input.eventCode);
+        if (duplicate && duplicate.id !== id) {
+          throw new ConflictError(`Event code '${input.eventCode}' already exists`);
+        }
+      }
+
       const payload: UpdateEventInput = { ...input };
 
       if (input.totalSeats !== undefined) {
@@ -64,6 +72,14 @@ export function createEventService(
       }
 
       const updated = await eventRepo.update(id, payload);
+      if (!updated) {
+        throw new NotFoundError('Event not found');
+      }
+      return updated;
+    },
+
+    async addSeats(id: number, seats: number): Promise<Event> {
+      const updated = await eventRepo.addSeats(id, seats);
       if (!updated) {
         throw new NotFoundError('Event not found');
       }

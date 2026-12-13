@@ -45,6 +45,9 @@ export function createBookingService(
         if (event.status !== 'active') {
           throw new ConflictError('Cannot book tickets for a cancelled event');
         }
+        if (event.eventDate.getTime() <= Date.now()) {
+          throw new ConflictError('Cannot book tickets for an event that has already started');
+        }
         if (event.availableSeats < input.quantity) {
           throw new ConflictError(
             `Only ${event.availableSeats} seat(s) remaining for this event`,
@@ -128,9 +131,19 @@ export function createBookingService(
         if (!existing) {
           throw new NotFoundError('Booking not found');
         }
-        assertOwnerOrAdmin(existing.userId, actor);
+        if (existing.userId !== actor.userId) {
+          throw new ForbiddenError('Only the user who made this booking can cancel it');
+        }
         if (existing.status === 'cancelled') {
           throw new ConflictError('Booking is already cancelled');
+        }
+
+        const event = await eventRepo.findById(existing.eventId, client);
+        if (!event) {
+          throw new NotFoundError('Associated event not found');
+        }
+        if (event.eventDate.getTime() <= Date.now()) {
+          throw new ConflictError('Cannot cancel a booking after the event has started');
         }
 
         await bookingRepo.updateStatus(id, 'cancelled', client);

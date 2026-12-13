@@ -24,13 +24,13 @@ export function createApp(deps: AppDependencies): Express {
   app.use(cors({ origin: deps.corsOrigin }));
   app.use(express.json());
 
-  app.use('/api/v1/health', createHealthRouter(deps.checkHealth));
-  app.use('/api/v1/auth', createAuthRouter(deps.authService, deps.jwtSecret));
+  app.use('/api/health', createHealthRouter(deps.checkHealth));
+  app.use('/api/auth', createAuthRouter(deps.authService, deps.jwtSecret));
   app.use(
-    '/api/v1/events',
+    '/api/events',
     createEventRouter(deps.eventService, deps.bookingService, deps.jwtSecret),
   );
-  app.use('/api/v1/bookings', createBookingRouter(deps.bookingService, deps.jwtSecret));
+  app.use('/api/bookings', createBookingRouter(deps.bookingService, deps.jwtSecret));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

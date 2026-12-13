@@ -7,6 +7,7 @@ interface EventRow {
   name: string;
   description: string | null;
   venue: string;
+  category: string;
   event_date: Date;
   ticket_price: string;
   total_seats: number;
@@ -21,15 +22,18 @@ export interface CreateEventInput {
   name: string;
   description?: string | null;
   venue: string;
+  category: string;
   eventDate: Date;
   ticketPrice: number;
   totalSeats: number;
 }
 
 export interface UpdateEventInput {
+  eventCode?: string;
   name?: string;
   description?: string | null;
   venue?: string;
+  category?: string;
   eventDate?: Date;
   ticketPrice?: number;
   totalSeats?: number;
@@ -38,7 +42,15 @@ export interface UpdateEventInput {
 }
 
 export interface ListEventsFilter {
-  search?: string;
+  q?: string;
+  name?: string;
+  venue?: string;
+  category?: string;
+  startDate?: Date;
+  endDate?: Date;
+  minPrice?: number;
+  maxPrice?: number;
+  includePast?: boolean;
   status?: EventStatus;
   page: number;
   limit: number;
@@ -58,13 +70,14 @@ export interface EventRepository {
   findByIdForUpdate(id: number, client: DbClient): Promise<Event | null>;
   create(input: CreateEventInput): Promise<Event>;
   update(id: number, input: UpdateEventInput, client?: DbClient): Promise<Event | null>;
+  addSeats(id: number, seats: number): Promise<Event | null>;
   delete(id: number): Promise<boolean>;
   reserveSeats(id: number, quantity: number, client: DbClient): Promise<Event | null>;
   releaseSeats(id: number, quantity: number, client: DbClient): Promise<Event | null>;
 }
 
 const EVENT_COLUMNS = `
-  id, event_code, name, description, venue, event_date,
+  id, event_code, name, description, venue, category, event_date,
   ticket_price, total_seats, available_seats, status, created_at, updated_at
 `;
 
@@ -75,6 +88,7 @@ function mapEvent(row: EventRow): Event {
     name: row.name,
     description: row.description,
     venue: row.venue,
+    category: row.category,
     eventDate: new Date(row.event_date),
     ticketPrice: Number(row.ticket_price),
     totalSeats: row.total_seats,
@@ -91,16 +105,57 @@ export function createEventRepository(db: DbClient): EventRepository {
       const conditions: string[] = [];
       const params: unknown[] = [];
 
+      if (!filter.includePast) {
+        conditions.push('event_date >= NOW()');
+      }
+
       if (filter.status) {
         params.push(filter.status);
         conditions.push(`status = $${params.length}`);
+      } else if (!filter.includePast) {
+        conditions.push(`status = 'active'`);
       }
 
-      if (filter.search) {
-        params.push(`%${filter.search}%`);
+      if (filter.q) {
+        params.push(`%${filter.q}%`);
         conditions.push(
-          `(name ILIKE $${params.length} OR venue ILIKE $${params.length} OR event_code ILIKE $${params.length})`,
+          `(name ILIKE $${params.length} OR venue ILIKE $${params.length} OR event_code ILIKE $${params.length} OR category ILIKE $${params.length})`,
         );
+      }
+
+      if (filter.name) {
+        params.push(`%${filter.name}%`);
+        conditions.push(`name ILIKE $${params.length}`);
+      }
+
+      if (filter.venue) {
+        params.push(`%${filter.venue}%`);
+        conditions.push(`venue ILIKE $${params.length}`);
+      }
+
+      if (filter.category) {
+        params.push(filter.category);
+        conditions.push(`LOWER(category) = LOWER($${params.length})`);
+      }
+
+      if (filter.startDate) {
+        params.push(filter.startDate);
+        conditions.push(`event_date >= $${params.length}`);
+      }
+
+      if (filter.endDate) {
+        params.push(filter.endDate);
+        conditions.push(`event_date <= $${params.length}`);
+      }
+
+      if (filter.minPrice !== undefined) {
+        params.push(filter.minPrice);
+        conditions.push(`ticket_price >= $${params.length}`);
+      }
+
+      if (filter.maxPrice !== undefined) {
+        params.push(filter.maxPrice);
+        conditions.push(`ticket_price <= $${params.length}`);
       }
 
       const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -159,16 +214,17 @@ export function createEventRepository(db: DbClient): EventRepository {
     async create(input: CreateEventInput): Promise<Event> {
       const result = await db.query<EventRow>(
         `INSERT INTO events (
-           event_code, name, description, venue, event_date,
+           event_code, name, description, venue, category, event_date,
            ticket_price, total_seats, available_seats
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
          RETURNING ${EVENT_COLUMNS}`,
         [
           input.eventCode,
           input.name,
           input.description ?? null,
           input.venue,
+          input.category,
           input.eventDate,
           input.ticketPrice,
           input.totalSeats,
@@ -183,9 +239,11 @@ export function createEventRepository(db: DbClient): EventRepository {
 
     async update(id: number, input: UpdateEventInput, client: DbClient = db): Promise<Event | null> {
       const fieldMap: Array<[keyof UpdateEventInput, string]> = [
+        ['eventCode', 'event_code'],
         ['name', 'name'],
         ['description', 'description'],
         ['venue', 'venue'],
+        ['category', 'category'],
         ['eventDate', 'event_date'],
         ['ticketPrice', 'ticket_price'],
         ['totalSeats', 'total_seats'],
@@ -217,6 +275,20 @@ export function createEventRepository(db: DbClient): EventRepository {
          WHERE id = $${params.length}
          RETURNING ${EVENT_COLUMNS}`,
         params,
+      );
+      const row = result.rows[0];
+      return row ? mapEvent(row) : null;
+    },
+
+    async addSeats(id: number, seats: number): Promise<Event | null> {
+      const result = await db.query<EventRow>(
+        `UPDATE events
+         SET total_seats = total_seats + $1,
+             available_seats = available_seats + $1,
+             updated_at = NOW()
+         WHERE id = $2
+         RETURNING ${EVENT_COLUMNS}`,
+        [seats, id],
       );
       const row = result.rows[0];
       return row ? mapEvent(row) : null;
