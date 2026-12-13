@@ -79,7 +79,6 @@ function setupApp() {
     getBookingById: vi.fn(),
     listUserBookings: vi.fn().mockResolvedValue([]),
     listEventBookings: vi.fn().mockResolvedValue([]),
-    confirmBooking: vi.fn(),
     cancelBooking: vi.fn().mockResolvedValue({
       id: 10,
       bookingReference: 'BKG-1234ABCD',
@@ -230,5 +229,27 @@ describe('PDF-aligned Express API routes (/api/...)', () => {
       .set('Authorization', `Bearer ${userToken}`);
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.status).toBe('cancelled');
+  });
+
+  it('rejects invalid ticket counts with 400 and never calls the booking service', async () => {
+    const { app, bookingService } = setupApp();
+    const userToken = makeToken('user', 1);
+
+    for (const tickets of [0, -1, 1.5, 'two']) {
+      const res = await request(app)
+        .post('/api/events/1/book')
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ tickets });
+      expect(res.status).toBe(400);
+    }
+    expect(bookingService.createBooking).not.toHaveBeenCalled();
+  });
+
+  it('does not expose a /confirm endpoint (bookings are only confirmed or cancelled)', async () => {
+    const { app } = setupApp();
+    const res = await request(app)
+      .post('/api/bookings/10/confirm')
+      .set('Authorization', `Bearer ${makeToken('user', 1)}`);
+    expect(res.status).toBe(404);
   });
 });

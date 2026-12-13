@@ -96,6 +96,10 @@ describe('Request validation schemas', () => {
       expect(bookTicketsSchema.safeParse({ tickets: 1.5 }).success).toBe(false);
     });
 
+    it('does not impose an arbitrary upper cap; availability is enforced by the service', () => {
+      expect(bookTicketsSchema.safeParse({ tickets: 120 }).success).toBe(true);
+    });
+
     it('validates whole positive seats to add', () => {
       expect(addSeatsSchema.parse({ seats: 50 })).toEqual({ seats: 50 });
       expect(addSeatsSchema.safeParse({ seats: 0 }).success).toBe(false);

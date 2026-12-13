@@ -141,5 +141,39 @@ describe.runIf(runDbTests)('PostgreSQL Integration: Event Ticket Booking API', (
 
     const afterCancelEvent = await request(app).get(`/api/events/${eventId}`);
     expect(afterCancelEvent.body.availableSeats).toBe(6);
+
+    // Cancelling twice is rejected and seats do not change again
+    const cancelAgain = await request(app)
+      .post(`/api/bookings/${bookingId}/cancel`)
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(cancelAgain.status).toBe(409);
+    const afterSecondCancel = await request(app).get(`/api/events/${eventId}`);
+    expect(afterSecondCancel.body.availableSeats).toBe(6);
+  });
+
+  it('stores booking status as confirmed or cancelled only (DB constraint)', async () => {
+    const columnDefault = await pool.query<{ column_default: string }>(
+      `SELECT column_default FROM information_schema.columns
+       WHERE table_name = 'bookings' AND column_name = 'status'`,
+    );
+    expect(columnDefault.rows[0]?.column_default).toContain('confirmed');
+
+    const userHash = await hashPassword('Password123!');
+    const user = await pool.query<{ id: string }>(
+      `INSERT INTO users (name, email, password_hash) VALUES ('U', 'u@test.com', $1) RETURNING id`,
+      [userHash],
+    );
+    const evt = await pool.query<{ id: string }>(
+      `INSERT INTO events (event_code, name, venue, category, event_date, ticket_price, total_seats, available_seats)
+       VALUES ('DB-1', 'DB Event', 'Hall', 'concert', NOW() + INTERVAL '1 day', 10, 5, 5) RETURNING id`,
+    );
+
+    await expect(
+      pool.query(
+        `INSERT INTO bookings (booking_reference, user_id, event_id, quantity, total_amount, status)
+         VALUES ('BKG-PENDING1', $1, $2, 1, 10, 'pending')`,
+        [user.rows[0]!.id, evt.rows[0]!.id],
+      ),
+    ).rejects.toThrow();
   });
 });

@@ -162,6 +162,34 @@ describe('BookingService', () => {
     expect(cancelled.status).toBe('cancelled');
   });
 
+  it('rejects cancelling the same booking twice and leaves seats unchanged', async () => {
+    const alreadyCancelled = sampleBooking({ userId: 1, status: 'cancelled' });
+    const eventRepo = {
+      findById: vi.fn(),
+      releaseSeats: vi.fn(),
+    } as unknown as EventRepository;
+    const bookingRepo = {
+      findByIdForUpdate: vi.fn().mockResolvedValue(alreadyCancelled),
+      updateStatus: vi.fn(),
+    } as unknown as BookingRepository;
+
+    const service = createBookingService(makeTxRunner(), eventRepo, bookingRepo);
+    await expect(service.cancelBooking(55, { userId: 1, role: 'user' })).rejects.toThrow(
+      ConflictError,
+    );
+    expect(bookingRepo.updateStatus).not.toHaveBeenCalled();
+    expect(eventRepo.releaseSeats).not.toHaveBeenCalled();
+  });
+
+  it('does not expose a pending/confirm workflow (bookings are confirmed on creation)', () => {
+    const service = createBookingService(
+      makeTxRunner(),
+      {} as EventRepository,
+      {} as BookingRepository,
+    );
+    expect('confirmBooking' in service).toBe(false);
+  });
+
   it('rejects cancellation after event starts or by another user', async () => {
     const existing = sampleBooking({ userId: 1, status: 'confirmed' });
     const pastEvt = sampleEvent({ eventDate: new Date(Date.now() - 60_000) });
