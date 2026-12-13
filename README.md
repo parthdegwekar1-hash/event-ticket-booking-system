@@ -149,10 +149,17 @@ event-ticket-booking-system/
 
 ## Screenshots
 
-> Add your screenshots of the running app under `docs/screenshots/` (for example `events-dashboard.png`, `my-bookings.png`, `admin-console.png`) and commit them before final submission:
-> - `![Events Dashboard](docs/screenshots/events-dashboard.png)`
-> - `![My Bookings](docs/screenshots/my-bookings.png)`
-> - `![Admin Console](docs/screenshots/admin-console.png)`
+### Events Dashboard & Search Filters
+![Events Dashboard](Docs/events-dashboard.png)
+
+### Ticket Booking Interface
+![Booking Interface](Docs/booking-interface.png)
+
+### My Bookings & Cancellation
+![My Bookings](Docs/my-bookings.png)
+
+### Admin Console (Create, Edit, Add Seats & Manage Events)
+![Admin Console](Docs/admin-console.png)
 
 ## My AI Usage
 
