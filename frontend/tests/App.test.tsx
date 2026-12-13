@@ -10,19 +10,24 @@ vi.mock('../src/api/client', async (importOriginal) => {
     apiClient: {
       ...actual.apiClient,
       listEvents: vi.fn(),
+      searchEvents: vi.fn(),
       login: vi.fn(),
       register: vi.fn(),
       me: vi.fn(),
-      createBooking: vi.fn(),
+      bookTickets: vi.fn(),
       listMyBookings: vi.fn(),
       cancelBooking: vi.fn(),
       createEvent: vi.fn(),
-      cancelEvent: vi.fn(),
+      updateEvent: vi.fn(),
+      addSeats: vi.fn(),
       deleteEvent: vi.fn(),
       listEventBookings: vi.fn(),
     },
   };
 });
+
+const futureDate = new Date(Date.now() + 7 * 86_400_000).toISOString();
+const pastDate = new Date(Date.now() - 86_400_000).toISOString();
 
 const sampleEvent = {
   id: 1,
@@ -30,15 +35,25 @@ const sampleEvent = {
   name: 'Incubyte Craftsmanship Summit',
   description: 'Hands-on TDD workshop',
   venue: 'Bengaluru Convention Center',
-  eventDate: '2026-12-30T10:00:00.000Z',
+  category: 'conference',
+  eventDate: futureDate,
   ticketPrice: 50,
   totalSeats: 100,
   availableSeats: 25,
   status: 'active' as const,
 };
 
+const startedEvent = {
+  ...sampleEvent,
+  id: 2,
+  eventCode: 'EVT-PAST-2026',
+  name: 'Yesterday Concert',
+  category: 'concert',
+  eventDate: pastDate,
+};
+
 describe('Event Ticket Booking UI', () => {
-  it('renders events, signs in, books tickets, and cancels a booking', async () => {
+  it('renders events, filters by category, books tickets, disables started events, and cancels bookings', async () => {
     const confirmedBooking = {
       id: 11,
       bookingReference: 'BKG-9988AABB',
@@ -47,14 +62,21 @@ describe('Event Ticket Booking UI', () => {
       quantity: 2,
       totalAmount: 100,
       status: 'confirmed' as const,
-      createdAt: '2026-12-13T10:00:00.000Z',
+      createdAt: new Date().toISOString(),
       eventCode: sampleEvent.eventCode,
       eventName: sampleEvent.name,
       venue: sampleEvent.venue,
+      category: sampleEvent.category,
       eventDate: sampleEvent.eventDate,
     };
 
     vi.mocked(apiClient.listEvents).mockResolvedValue({
+      items: [sampleEvent, startedEvent],
+      total: 2,
+      page: 1,
+      limit: 20,
+    });
+    vi.mocked(apiClient.searchEvents).mockResolvedValue({
       items: [sampleEvent],
       total: 1,
       page: 1,
@@ -66,15 +88,14 @@ describe('Event Ticket Booking UI', () => {
         name: 'Ada Lovelace',
         email: 'ada@example.com',
         role: 'user',
-        createdAt: '2026-12-01T00:00:00.000Z',
+        createdAt: new Date().toISOString(),
       },
       token: 'fake-jwt',
     });
     vi.mocked(apiClient.listMyBookings)
       .mockResolvedValueOnce({ items: [] })
-      .mockResolvedValueOnce({ items: [confirmedBooking] })
-      .mockResolvedValueOnce({ items: [{ ...confirmedBooking, status: 'cancelled' }] });
-    vi.mocked(apiClient.createBooking).mockResolvedValue(confirmedBooking);
+      .mockResolvedValueOnce({ items: [confirmedBooking] });
+    vi.mocked(apiClient.bookTickets).mockResolvedValue(confirmedBooking);
     vi.mocked(apiClient.cancelBooking).mockResolvedValue({
       ...confirmedBooking,
       status: 'cancelled',
@@ -83,7 +104,17 @@ describe('Event Ticket Booking UI', () => {
     render(<App />);
 
     expect(await screen.findByText('Incubyte Craftsmanship Summit')).toBeInTheDocument();
-    expect(screen.getByText(/25 \/ 100 seats left/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /event started/i })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText(/filter by category/i), {
+      target: { value: 'conference' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^search$/i }));
+    await waitFor(() => {
+      expect(apiClient.searchEvents).toHaveBeenCalledWith(
+        expect.objectContaining({ category: 'conference' }),
+      );
+    });
 
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'ada@example.com' } });
@@ -97,7 +128,7 @@ describe('Event Ticket Booking UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /confirm booking/i }));
 
     await waitFor(() => {
-      expect(apiClient.createBooking).toHaveBeenCalledWith({ eventId: 1, quantity: 2 }, 'fake-jwt');
+      expect(apiClient.bookTickets).toHaveBeenCalledWith(1, 2, 'fake-jwt');
     });
     expect(await screen.findByText(/BKG-9988AABB/)).toBeInTheDocument();
 
@@ -110,7 +141,7 @@ describe('Event Ticket Booking UI', () => {
     });
   });
 
-  it('shows Admin Console when signed in as admin', async () => {
+  it('supports Admin Console edit event and add seats', async () => {
     vi.mocked(apiClient.listEvents).mockResolvedValue({
       items: [sampleEvent],
       total: 1,
@@ -123,11 +154,20 @@ describe('Event Ticket Booking UI', () => {
         name: 'Root Admin',
         email: 'admin@example.com',
         role: 'admin',
-        createdAt: '2026-12-01T00:00:00.000Z',
+        createdAt: new Date().toISOString(),
       },
       token: 'admin-jwt',
     });
     vi.mocked(apiClient.listMyBookings).mockResolvedValue({ items: [] });
+    vi.mocked(apiClient.addSeats).mockResolvedValue({
+      ...sampleEvent,
+      totalSeats: 150,
+      availableSeats: 75,
+    });
+    vi.mocked(apiClient.updateEvent).mockResolvedValue({
+      ...sampleEvent,
+      venue: 'Updated Arena',
+    });
 
     render(<App />);
     await screen.findByText('Incubyte Craftsmanship Summit');
@@ -137,9 +177,28 @@ describe('Event Ticket Booking UI', () => {
     fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'Admin123!' } });
     fireEvent.click(screen.getByRole('button', { name: /submit sign in/i }));
 
-    const adminTab = await screen.findByRole('button', { name: /admin console/i });
-    fireEvent.click(adminTab);
-
+    fireEvent.click(await screen.findByRole('button', { name: /admin console/i }));
     expect(await screen.findByText('Create New Event')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/add seats for EVT-TECH-2026/i), {
+      target: { value: '50' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^add seats$/i }));
+    await waitFor(() => {
+      expect(apiClient.addSeats).toHaveBeenCalledWith(1, 50, 'admin-jwt');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    fireEvent.change(screen.getByLabelText(/edit event venue/i), {
+      target: { value: 'Updated Arena' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => {
+      expect(apiClient.updateEvent).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ venue: 'Updated Arena' }),
+        'admin-jwt',
+      );
+    });
   });
 });

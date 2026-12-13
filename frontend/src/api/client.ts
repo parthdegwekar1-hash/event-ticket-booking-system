@@ -2,11 +2,12 @@ import type {
   AuthResponse,
   BookingItem,
   EventItem,
+  EventSearchParams,
   PaginatedEventsResponse,
   User,
 } from '../types';
 
-const API_BASE = '/api/v1';
+const API_BASE = '/api';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -69,9 +70,22 @@ export const apiClient = {
     return requestJson<{ user: User }>('/auth/me', {}, token);
   },
 
-  listEvents(search?: string) {
-    const query = search ? `?search=${encodeURIComponent(search)}` : '';
+  listEvents(includePast = false) {
+    const query = includePast ? '?includePast=true' : '';
     return requestJson<PaginatedEventsResponse>(`/events${query}`);
+  },
+
+  searchEvents(filters: EventSearchParams) {
+    const params = new URLSearchParams();
+    if (filters.q) params.set('q', filters.q);
+    if (filters.category) params.set('category', filters.category);
+    if (filters.startDate) params.set('startDate', filters.startDate);
+    if (filters.endDate) params.set('endDate', filters.endDate);
+    if (filters.minPrice) params.set('minPrice', filters.minPrice);
+    if (filters.maxPrice) params.set('maxPrice', filters.maxPrice);
+
+    const qs = params.toString();
+    return requestJson<PaginatedEventsResponse>(qs ? `/events/search?${qs}` : '/events');
   },
 
   createEvent(
@@ -80,6 +94,7 @@ export const apiClient = {
       name: string;
       description?: string;
       venue: string;
+      category: string;
       eventDate: string;
       ticketPrice: number;
       totalSeats: number;
@@ -93,10 +108,32 @@ export const apiClient = {
     );
   },
 
-  cancelEvent(eventId: number, token: string) {
+  updateEvent(
+    eventId: number,
+    payload: Partial<{
+      eventCode: string;
+      name: string;
+      description: string | null;
+      venue: string;
+      category: string;
+      eventDate: string;
+      ticketPrice: number;
+      totalSeats: number;
+      status: 'active' | 'cancelled';
+    }>,
+    token: string,
+  ) {
     return requestJson<EventItem>(
       `/events/${eventId}`,
-      { method: 'PATCH', body: JSON.stringify({ status: 'cancelled' }) },
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token,
+    );
+  },
+
+  addSeats(eventId: number, seats: number, token: string) {
+    return requestJson<EventItem>(
+      `/events/${eventId}/add-seats`,
+      { method: 'POST', body: JSON.stringify({ seats }) },
       token,
     );
   },
@@ -105,10 +142,10 @@ export const apiClient = {
     return requestJson<void>(`/events/${eventId}`, { method: 'DELETE' }, token);
   },
 
-  createBooking(payload: { eventId: number; quantity: number }, token: string) {
+  bookTickets(eventId: number, tickets: number, token: string) {
     return requestJson<BookingItem>(
-      '/bookings',
-      { method: 'POST', body: JSON.stringify(payload) },
+      `/events/${eventId}/book`,
+      { method: 'POST', body: JSON.stringify({ tickets }) },
       token,
     );
   },
@@ -118,7 +155,7 @@ export const apiClient = {
   },
 
   cancelBooking(bookingId: number, token: string) {
-    return requestJson<BookingItem>(`/bookings/${bookingId}/cancel`, { method: 'PATCH' }, token);
+    return requestJson<BookingItem>(`/bookings/${bookingId}/cancel`, { method: 'POST' }, token);
   },
 
   listEventBookings(eventId: number, token: string) {

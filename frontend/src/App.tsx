@@ -4,7 +4,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthPanel } from './components/AuthPanel';
 import { BookingsList } from './components/BookingsList';
 import { EventList } from './components/EventList';
-import type { AuthResponse, BookingItem, EventItem, User } from './types';
+import type { AuthResponse, BookingItem, EventItem, EventSearchParams, User } from './types';
 
 type Tab = 'events' | 'bookings' | 'admin';
 
@@ -17,6 +17,7 @@ export default function App() {
   const [showAuth, setShowAuth] = useState(false);
 
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [adminEvents, setAdminEvents] = useState<EventItem[]>([]);
   const [eventsLoading, setEventsLoading] = useState(true);
   const [bookings, setBookings] = useState<BookingItem[]>([]);
   const [bookingsLoading, setBookingsLoading] = useState(false);
@@ -24,15 +25,27 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const loadEvents = useCallback(async (search?: string) => {
+  const loadEvents = useCallback(async (filters?: EventSearchParams) => {
     setEventsLoading(true);
     try {
-      const res = await apiClient.listEvents(search);
+      const hasFilters = filters && Object.values(filters).some(Boolean);
+      const res = hasFilters
+        ? await apiClient.searchEvents(filters)
+        : await apiClient.listEvents(false);
       setEvents(res.items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load events');
     } finally {
       setEventsLoading(false);
+    }
+  }, []);
+
+  const loadAdminEvents = useCallback(async () => {
+    try {
+      const res = await apiClient.listEvents(true);
+      setAdminEvents(res.items);
+    } catch {
+      // ignore if not needed
     }
   }, []);
 
@@ -73,6 +86,12 @@ export default function App() {
     void loadMyBookings(token);
   }, [token, user, loadMyBookings]);
 
+  useEffect(() => {
+    if (user?.role === 'admin') {
+      void loadAdminEvents();
+    }
+  }, [user, loadAdminEvents]);
+
   function handleAuthSuccess(auth: AuthResponse) {
     localStorage.setItem(TOKEN_STORAGE_KEY, auth.token);
     setToken(auth.token);
@@ -91,14 +110,14 @@ export default function App() {
     setNotice('Signed out');
   }
 
-  async function handleBook(eventId: number, quantity: number) {
+  async function handleBook(eventId: number, tickets: number) {
     if (!token) {
       setShowAuth(true);
       return;
     }
     setError(null);
     try {
-      const created = await apiClient.createBooking({ eventId, quantity }, token);
+      const created = await apiClient.bookTickets(eventId, tickets, token);
       setNotice(`Booking confirmed! Reference: ${created.bookingReference}`);
       await Promise.all([loadEvents(), loadMyBookings(token)]);
     } catch (err) {
@@ -124,21 +143,36 @@ export default function App() {
     try {
       const created = await apiClient.createEvent(payload, token);
       setNotice(`Created event ${created.name}`);
-      await loadEvents();
+      await Promise.all([loadEvents(), loadAdminEvents()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to create event');
     }
   }
 
-  async function handleCancelEvent(eventId: number) {
+  async function handleUpdateEvent(
+    eventId: number,
+    payload: Parameters<typeof apiClient.updateEvent>[1],
+  ) {
     if (!token) return;
     setError(null);
     try {
-      await apiClient.cancelEvent(eventId, token);
-      setNotice('Event marked as cancelled.');
-      await loadEvents();
+      const updated = await apiClient.updateEvent(eventId, payload, token);
+      setNotice(`Updated event ${updated.name}`);
+      await Promise.all([loadEvents(), loadAdminEvents()]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to cancel event');
+      setError(err instanceof ApiError ? err.message : 'Failed to update event');
+    }
+  }
+
+  async function handleAddSeats(eventId: number, seats: number) {
+    if (!token) return;
+    setError(null);
+    try {
+      const updated = await apiClient.addSeats(eventId, seats, token);
+      setNotice(`Added ${seats} seats to ${updated.name}`);
+      await Promise.all([loadEvents(), loadAdminEvents()]);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to add seats');
     }
   }
 
@@ -148,7 +182,7 @@ export default function App() {
     try {
       await apiClient.deleteEvent(eventId, token);
       setNotice('Event deleted.');
-      await loadEvents();
+      await Promise.all([loadEvents(), loadAdminEvents()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to delete event');
     }
@@ -161,17 +195,21 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <h1>StagePass</h1>
-          <span>Event Ticket Booking System</span>
+    <div className="mx-auto max-w-6xl px-4 py-6 pb-16">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">StagePass</h1>
+          <span className="text-sm text-slate-500">Event Ticket Booking System</span>
         </div>
 
-        <nav className="nav-tabs">
+        <nav className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className={`btn ${tab === 'events' ? 'btn-primary' : ''}`}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+              tab === 'events'
+                ? 'bg-indigo-600 text-white'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
             onClick={() => setTab('events')}
           >
             Events
@@ -180,7 +218,11 @@ export default function App() {
           {user && (
             <button
               type="button"
-              className={`btn ${tab === 'bookings' ? 'btn-primary' : ''}`}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+                tab === 'bookings'
+                  ? 'bg-indigo-600 text-white'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
               onClick={() => setTab('bookings')}
             >
               My Bookings ({bookings.length})
@@ -190,7 +232,11 @@ export default function App() {
           {user?.role === 'admin' && (
             <button
               type="button"
-              className={`btn ${tab === 'admin' ? 'btn-primary' : ''}`}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+                tab === 'admin'
+                  ? 'bg-indigo-600 text-white'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
               onClick={() => setTab('admin')}
             >
               Admin Console
@@ -199,15 +245,23 @@ export default function App() {
 
           {user ? (
             <>
-              <span className="muted">
+              <span className="px-2 text-sm text-slate-600">
                 {user.name} ({user.role})
               </span>
-              <button type="button" className="btn" onClick={handleLogout}>
+              <button
+                type="button"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={handleLogout}
+              >
                 Sign Out
               </button>
             </>
           ) : (
-            <button type="button" className="btn btn-primary" onClick={() => setShowAuth(true)}>
+            <button
+              type="button"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              onClick={() => setShowAuth(true)}
+            >
               Sign In
             </button>
           )}
@@ -215,18 +269,32 @@ export default function App() {
       </header>
 
       {error && (
-        <div className="banner banner-error" role="alert">
+        <div
+          className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          role="alert"
+        >
           <span>{error}</span>
-          <button type="button" className="btn" onClick={() => setError(null)}>
+          <button
+            type="button"
+            className="rounded border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold"
+            onClick={() => setError(null)}
+          >
             Dismiss
           </button>
         </div>
       )}
 
       {notice && (
-        <div className="banner banner-success" role="status">
+        <div
+          className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          role="status"
+        >
           <span>{notice}</span>
-          <button type="button" className="btn" onClick={() => setNotice(null)}>
+          <button
+            type="button"
+            className="rounded border border-emerald-200 bg-white px-2.5 py-1 text-xs font-semibold"
+            onClick={() => setNotice(null)}
+          >
             Dismiss
           </button>
         </div>
@@ -241,7 +309,7 @@ export default function App() {
           events={events}
           loading={eventsLoading}
           isAuthenticated={Boolean(token)}
-          onSearch={(term) => void loadEvents(term)}
+          onSearch={(filters) => void loadEvents(filters)}
           onBook={handleBook}
           onRequireAuth={() => setShowAuth(true)}
         />
@@ -257,9 +325,10 @@ export default function App() {
 
       {tab === 'admin' && user?.role === 'admin' && (
         <AdminPanel
-          events={events}
+          events={adminEvents.length > 0 ? adminEvents : events}
           onCreateEvent={handleCreateEvent}
-          onCancelEvent={handleCancelEvent}
+          onUpdateEvent={handleUpdateEvent}
+          onAddSeats={handleAddSeats}
           onDeleteEvent={handleDeleteEvent}
           onLoadEventBookings={handleLoadEventBookings}
         />

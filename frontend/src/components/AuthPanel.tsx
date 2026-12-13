@@ -33,22 +33,32 @@ export function AuthPanel({ onSuccess, onCancel }: AuthPanelProps) {
   }
 
   return (
-    <section className="card" style={{ maxWidth: 420, margin: '0 auto 24px' }}>
-      <div className="row" style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>{mode === 'login' ? 'Sign In' : 'Create Account'}</h2>
-        <button type="button" className="btn" onClick={onCancel}>
+    <section className="mx-auto mb-6 max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-slate-900">
+          {mode === 'login' ? 'Sign In' : 'Create Account'}
+        </h2>
+        <button
+          type="button"
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          onClick={onCancel}
+        >
           Close
         </button>
       </div>
 
-      {error && <div className="banner banner-error">{error}</div>}
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {error}
+        </div>
+      )}
 
-      <form className="stack" onSubmit={handleSubmit}>
+      <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
         {mode === 'register' && (
-          <label className="field">
+          <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
             Name
             <input
-              className="input"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -57,10 +67,10 @@ export function AuthPanel({ onSuccess, onCancel }: AuthPanelProps) {
           </label>
         )}
 
-        <label className="field">
+        <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
           Email
           <input
-            className="input"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -68,10 +78,10 @@ export function AuthPanel({ onSuccess, onCancel }: AuthPanelProps) {
           />
         </label>
 
-        <label className="field">
+        <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
           Password
           <input
-            className="input"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -80,7 +90,11 @@ export function AuthPanel({ onSuccess, onCancel }: AuthPanelProps) {
           />
         </label>
 
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
+        <button
+          type="submit"
+          className="mt-1 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          disabled={submitting}
+        >
           {submitting
             ? 'Submitting...'
             : mode === 'login'
@@ -89,10 +103,10 @@ export function AuthPanel({ onSuccess, onCancel }: AuthPanelProps) {
         </button>
       </form>
 
-      <div style={{ marginTop: 12 }}>
+      <div className="mt-4 border-t border-slate-100 pt-3">
         <button
           type="button"
-          className="btn"
+          className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
           onClick={() => {
             setError(null);
             setMode(mode === 'login' ? 'register' : 'login');

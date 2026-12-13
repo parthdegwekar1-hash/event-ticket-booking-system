@@ -16,11 +16,21 @@ export interface EventItem {
   name: string;
   description: string | null;
   venue: string;
+  category: string;
   eventDate: string;
   ticketPrice: number;
   totalSeats: number;
   availableSeats: number;
   status: EventStatus;
+}
+
+export interface EventSearchParams {
+  q?: string;
+  category?: string;
+  startDate?: string;
+  endDate?: string;
+  minPrice?: string;
+  maxPrice?: string;
 }
 
 export interface BookingItem {
@@ -35,6 +45,7 @@ export interface BookingItem {
   eventCode: string;
   eventName: string;
   venue: string;
+  category: string;
   eventDate: string;
   userName?: string;
   userEmail?: string;
