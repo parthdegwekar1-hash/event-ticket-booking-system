@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS events (
     name VARCHAR(200) NOT NULL,
     description TEXT,
     venue VARCHAR(255) NOT NULL,
+    category VARCHAR(50) NOT NULL DEFAULT 'conference',
     event_date TIMESTAMPTZ NOT NULL,
     ticket_price NUMERIC(10, 2) NOT NULL
         CHECK (ticket_price >= 0),
@@ -27,6 +28,9 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE events
+    ADD COLUMN IF NOT EXISTS category VARCHAR(50) NOT NULL DEFAULT 'conference';
 
 CREATE TABLE IF NOT EXISTS bookings (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -43,5 +47,6 @@ CREATE TABLE IF NOT EXISTS bookings (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_event_date ON events(event_date);
+CREATE INDEX IF NOT EXISTS idx_events_category ON events(category);
 CREATE INDEX IF NOT EXISTS idx_bookings_user_id ON bookings(user_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_event_id ON bookings(event_id);

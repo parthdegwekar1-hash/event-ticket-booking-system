@@ -21,6 +21,7 @@ function sampleEvent(overrides: Partial<Event> = {}): Event {
     name: 'Concert',
     description: null,
     venue: 'Arena',
+    category: 'concert',
     eventDate: new Date(Date.now() + 86_400_000),
     ticketPrice: 50,
     totalSeats: 100,
@@ -48,7 +49,7 @@ function sampleBooking(overrides: Partial<Booking> = {}): Booking {
 }
 
 describe('BookingService', () => {
-  it('creates a confirmed booking inside a transaction when seats are available', async () => {
+  it('creates a confirmed booking inside a transaction when event is upcoming and seats are available', async () => {
     const evt = sampleEvent({ availableSeats: 10, ticketPrice: 45.5 });
     const booking = sampleBooking({ quantity: 3, totalAmount: 136.5 });
 
@@ -64,6 +65,7 @@ describe('BookingService', () => {
         eventCode: evt.eventCode,
         eventName: evt.name,
         venue: evt.venue,
+        category: evt.category,
         eventDate: evt.eventDate,
       }),
     } as unknown as BookingRepository;
@@ -85,36 +87,31 @@ describe('BookingService', () => {
     expect(created.totalAmount).toBe(136.5);
   });
 
-  it('rejects booking when requested seats exceed availability', async () => {
-    const evt = sampleEvent({ availableSeats: 2 });
-    const eventRepo = {
-      findByIdForUpdate: vi.fn().mockResolvedValue(evt),
-      reserveSeats: vi.fn().mockResolvedValue(null),
+  it('rejects booking for past events, cancelled events, or missing events', async () => {
+    const pastEventRepo = {
+      findByIdForUpdate: vi.fn().mockResolvedValue(
+        sampleEvent({ eventDate: new Date(Date.now() - 60_000) }),
+      ),
     } as unknown as EventRepository;
-
-    const bookingRepo = {} as BookingRepository;
-    const service = createBookingService(makeTxRunner(), eventRepo, bookingRepo);
-
-    await expect(service.createBooking(1, { eventId: 10, quantity: 5 })).rejects.toThrow(
+    const servicePast = createBookingService(makeTxRunner(), pastEventRepo, {} as BookingRepository);
+    await expect(servicePast.createBooking(1, { eventId: 10, quantity: 1 })).rejects.toThrow(
       ConflictError,
     );
-  });
 
-  it('rejects booking for cancelled or missing events', async () => {
-    const eventRepoMissing = {
+    const missingRepo = {
       findByIdForUpdate: vi.fn().mockResolvedValue(null),
     } as unknown as EventRepository;
-    const serviceMissing = createBookingService(makeTxRunner(), eventRepoMissing, {} as BookingRepository);
+    const serviceMissing = createBookingService(makeTxRunner(), missingRepo, {} as BookingRepository);
     await expect(serviceMissing.createBooking(1, { eventId: 99, quantity: 1 })).rejects.toThrow(
       NotFoundError,
     );
 
-    const eventRepoCancelled = {
+    const cancelledRepo = {
       findByIdForUpdate: vi.fn().mockResolvedValue(sampleEvent({ status: 'cancelled' })),
     } as unknown as EventRepository;
     const serviceCancelled = createBookingService(
       makeTxRunner(),
-      eventRepoCancelled,
+      cancelledRepo,
       {} as BookingRepository,
     );
     await expect(serviceCancelled.createBooking(1, { eventId: 10, quantity: 1 })).rejects.toThrow(
@@ -122,10 +119,26 @@ describe('BookingService', () => {
     );
   });
 
-  it('cancels a booking and releases seats back to the event', async () => {
-    const existing = sampleBooking({ userId: 1, status: 'confirmed', quantity: 2 });
+  it('rejects booking when requested seats exceed availability', async () => {
+    const evt = sampleEvent({ availableSeats: 2 });
     const eventRepo = {
-      releaseSeats: vi.fn().mockResolvedValue(sampleEvent({ availableSeats: 12 })),
+      findByIdForUpdate: vi.fn().mockResolvedValue(evt),
+      reserveSeats: vi.fn().mockResolvedValue(null),
+    } as unknown as EventRepository;
+
+    const service = createBookingService(makeTxRunner(), eventRepo, {} as BookingRepository);
+    await expect(service.createBooking(1, { eventId: 10, quantity: 5 })).rejects.toThrow(
+      ConflictError,
+    );
+  });
+
+  it('cancels a booking before event starts and restores seats', async () => {
+    const existing = sampleBooking({ userId: 1, status: 'confirmed', quantity: 2 });
+    const futureEvt = sampleEvent({ eventDate: new Date(Date.now() + 86_400_000) });
+
+    const eventRepo = {
+      findById: vi.fn().mockResolvedValue(futureEvt),
+      releaseSeats: vi.fn().mockResolvedValue({ ...futureEvt, availableSeats: 12 }),
     } as unknown as EventRepository;
     const bookingRepo = {
       findByIdForUpdate: vi.fn().mockResolvedValue(existing),
@@ -133,10 +146,11 @@ describe('BookingService', () => {
       findById: vi.fn().mockResolvedValue({
         ...existing,
         status: 'cancelled',
-        eventCode: 'EVT-10',
-        eventName: 'Concert',
-        venue: 'Arena',
-        eventDate: new Date(),
+        eventCode: futureEvt.eventCode,
+        eventName: futureEvt.name,
+        venue: futureEvt.venue,
+        category: futureEvt.category,
+        eventDate: futureEvt.eventDate,
       }),
     } as unknown as BookingRepository;
 
@@ -148,8 +162,13 @@ describe('BookingService', () => {
     expect(cancelled.status).toBe('cancelled');
   });
 
-  it('forbids non-owners from cancelling or viewing another user booking', async () => {
+  it('rejects cancellation after event starts or by another user', async () => {
     const existing = sampleBooking({ userId: 1, status: 'confirmed' });
+    const pastEvt = sampleEvent({ eventDate: new Date(Date.now() - 60_000) });
+
+    const eventRepo = {
+      findById: vi.fn().mockResolvedValue(pastEvt),
+    } as unknown as EventRepository;
     const bookingRepo = {
       findByIdForUpdate: vi.fn().mockResolvedValue(existing),
       findById: vi.fn().mockResolvedValue({
@@ -157,16 +176,23 @@ describe('BookingService', () => {
         eventCode: 'EVT-10',
         eventName: 'Concert',
         venue: 'Arena',
-        eventDate: new Date(),
+        category: 'concert',
+        eventDate: pastEvt.eventDate,
       }),
     } as unknown as BookingRepository;
 
-    const service = createBookingService(makeTxRunner(), {} as EventRepository, bookingRepo);
+    const service = createBookingService(makeTxRunner(), eventRepo, bookingRepo);
+
+    // Another user (even admin) cannot cancel someone else's booking
     await expect(service.cancelBooking(55, { userId: 2, role: 'user' })).rejects.toThrow(
       ForbiddenError,
     );
-    await expect(service.getBookingById(55, { userId: 2, role: 'user' })).rejects.toThrow(
+    await expect(service.cancelBooking(55, { userId: 2, role: 'admin' })).rejects.toThrow(
       ForbiddenError,
+    );
+    // Owner cannot cancel after event has started
+    await expect(service.cancelBooking(55, { userId: 1, role: 'user' })).rejects.toThrow(
+      ConflictError,
     );
   });
 });

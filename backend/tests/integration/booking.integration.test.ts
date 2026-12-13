@@ -49,7 +49,7 @@ describe.runIf(runDbTests)('PostgreSQL Integration: Event Ticket Booking API', (
     }
   });
 
-  it('prevents overbooking under concurrent booking requests and restores seats on cancel', async () => {
+  it('prevents overbooking under concurrent requests, supports add-seats, rejects past events, and restores seats on cancel', async () => {
     const adminHash = await hashPassword('Admin123!');
     await pool.query(
       `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'admin')`,
@@ -57,17 +57,18 @@ describe.runIf(runDbTests)('PostgreSQL Integration: Event Ticket Booking API', (
     );
 
     const adminLogin = await request(app)
-      .post('/api/v1/auth/login')
+      .post('/api/auth/login')
       .send({ email: 'admin@test.com', password: 'Admin123!' });
     const adminToken = adminLogin.body.token as string;
 
     const eventRes = await request(app)
-      .post('/api/v1/events')
+      .post('/api/events')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
         eventCode: 'CONC-1',
         name: 'Limited Seat Show',
         venue: 'Main Hall',
+        category: 'concert',
         eventDate: new Date(Date.now() + 86_400_000).toISOString(),
         ticketPrice: 40,
         totalSeats: 3,
@@ -75,17 +76,40 @@ describe.runIf(runDbTests)('PostgreSQL Integration: Event Ticket Booking API', (
     expect(eventRes.status).toBe(201);
     const eventId = eventRes.body.id as number;
 
+    const pastEventRes = await request(app)
+      .post('/api/events')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        eventCode: 'PAST-1',
+        name: 'Past Show',
+        venue: 'Old Hall',
+        category: 'theatre',
+        eventDate: new Date(Date.now() - 86_400_000).toISOString(),
+        ticketPrice: 25,
+        totalSeats: 10,
+      });
+    expect(pastEventRes.status).toBe(201);
+    const pastEventId = pastEventRes.body.id as number;
+
     const userRes = await request(app)
-      .post('/api/v1/auth/register')
+      .post('/api/auth/register')
       .send({ name: 'Buyer', email: 'buyer@test.com', password: 'Password123!' });
     const userToken = userRes.body.token as string;
 
+    // Booking past event is rejected
+    const pastAttempt = await request(app)
+      .post(`/api/events/${pastEventId}/book`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ tickets: 1 });
+    expect(pastAttempt.status).toBe(409);
+
+    // Concurrent booking attempts for 3 seats
     const attempts = await Promise.all(
       Array.from({ length: 5 }, () =>
         request(app)
-          .post('/api/v1/bookings')
+          .post(`/api/events/${eventId}/book`)
           .set('Authorization', `Bearer ${userToken}`)
-          .send({ eventId, quantity: 1 }),
+          .send({ tickets: 1 }),
       ),
     );
 
@@ -95,17 +119,27 @@ describe.runIf(runDbTests)('PostgreSQL Integration: Event Ticket Booking API', (
     expect(successes).toHaveLength(3);
     expect(conflicts).toHaveLength(2);
 
-    const afterBookEvent = await request(app).get(`/api/v1/events/${eventId}`);
+    const afterBookEvent = await request(app).get(`/api/events/${eventId}`);
     expect(afterBookEvent.body.availableSeats).toBe(0);
 
+    // Admin adds 5 seats
+    const addSeatsRes = await request(app)
+      .post(`/api/events/${eventId}/add-seats`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ seats: 5 });
+    expect(addSeatsRes.status).toBe(200);
+    expect(addSeatsRes.body.totalSeats).toBe(8);
+    expect(addSeatsRes.body.availableSeats).toBe(5);
+
+    // Cancel booking restores seat
     const bookingId = successes[0]!.body.id as number;
     const cancelRes = await request(app)
-      .patch(`/api/v1/bookings/${bookingId}/cancel`)
+      .post(`/api/bookings/${bookingId}/cancel`)
       .set('Authorization', `Bearer ${userToken}`);
     expect(cancelRes.status).toBe(200);
     expect(cancelRes.body.status).toBe('cancelled');
 
-    const afterCancelEvent = await request(app).get(`/api/v1/events/${eventId}`);
-    expect(afterCancelEvent.body.availableSeats).toBe(1);
+    const afterCancelEvent = await request(app).get(`/api/events/${eventId}`);
+    expect(afterCancelEvent.body.availableSeats).toBe(6);
   });
 });

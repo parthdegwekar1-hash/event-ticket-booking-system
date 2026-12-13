@@ -28,6 +28,7 @@ export interface Event {
   name: string;
   description: string | null;
   venue: string;
+  category: string;
   eventDate: Date;
   ticketPrice: number;
   totalSeats: number;
@@ -53,6 +54,7 @@ export interface BookingWithDetails extends Booking {
   eventCode: string;
   eventName: string;
   venue: string;
+  category: string;
   eventDate: Date;
   userName?: string;
   userEmail?: string;

@@ -12,6 +12,7 @@ function sampleEvent(overrides: Partial<Event> = {}): Event {
     name: 'TDD Workshop',
     description: 'Clean tests',
     venue: 'Room A',
+    category: 'conference',
     eventDate: new Date(Date.now() + 86_400_000),
     ticketPrice: 25,
     totalSeats: 100,
@@ -32,6 +33,7 @@ function makeEventRepo(overrides: Partial<EventRepository> = {}): EventRepositor
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn().mockResolvedValue(true),
+    addSeats: vi.fn(),
     reserveSeats: vi.fn(),
     releaseSeats: vi.fn(),
     ...overrides,
@@ -62,34 +64,42 @@ describe('EventService', () => {
       name: 'TDD Workshop',
       description: 'Clean tests',
       venue: 'Room A',
+      category: 'conference',
       eventDate: created.eventDate,
       ticketPrice: 25,
       totalSeats: 100,
     });
 
     expect(result.eventCode).toBe('EVT-001');
+    expect(result.category).toBe('conference');
   });
 
-  it('rejects duplicate eventCode with ConflictError', async () => {
+  it('rejects duplicate eventCode on create and update with ConflictError', async () => {
+    const existing1 = sampleEvent({ id: 1, eventCode: 'EVT-001' });
+    const existing2 = sampleEvent({ id: 2, eventCode: 'EVT-002' });
     const eventRepo = makeEventRepo({
-      findByCode: vi.fn().mockResolvedValue(sampleEvent()),
+      findById: vi.fn().mockResolvedValue(existing1),
+      findByCode: vi.fn().mockResolvedValue(existing2),
     });
     const service = createEventService(eventRepo, makeBookingRepo());
 
     await expect(
       service.createEvent({
-        eventCode: 'EVT-001',
+        eventCode: 'EVT-002',
         name: 'Duplicate',
         venue: 'Room A',
+        category: 'conference',
         eventDate: new Date(Date.now() + 86_400_000),
         ticketPrice: 20,
         totalSeats: 50,
       }),
     ).rejects.toThrow(ConflictError);
+
+    await expect(service.updateEvent(1, { eventCode: 'EVT-002' })).rejects.toThrow(ConflictError);
   });
 
   it('adjusts availableSeats proportionally when totalSeats changes and blocks lowering below booked count', async () => {
-    const existing = sampleEvent({ totalSeats: 100, availableSeats: 80 }); // 20 booked
+    const existing = sampleEvent({ totalSeats: 100, availableSeats: 80 });
     const eventRepo = makeEventRepo({
       findById: vi.fn().mockResolvedValue(existing),
       update: vi.fn().mockImplementation(async (_id, data) => ({
@@ -106,6 +116,19 @@ describe('EventService', () => {
     await expect(service.updateEvent(1, { totalSeats: 15 })).rejects.toThrow(ValidationError);
   });
 
+  it('adds seats to an existing event', async () => {
+    const updated = sampleEvent({ totalSeats: 150, availableSeats: 130 });
+    const eventRepo = makeEventRepo({
+      addSeats: vi.fn().mockResolvedValue(updated),
+    });
+    const service = createEventService(eventRepo, makeBookingRepo());
+
+    const result = await service.addSeats(1, 50);
+    expect(eventRepo.addSeats).toHaveBeenCalledWith(1, 50);
+    expect(result.totalSeats).toBe(150);
+    expect(result.availableSeats).toBe(130);
+  });
+
   it('prevents deleting an event that already has bookings', async () => {
     const eventRepo = makeEventRepo({
       findById: vi.fn().mockResolvedValue(sampleEvent()),
@@ -118,9 +141,10 @@ describe('EventService', () => {
     await expect(service.deleteEvent(1)).rejects.toThrow(ConflictError);
   });
 
-  it('throws NotFoundError when getting or deleting a missing event', async () => {
+  it('throws NotFoundError when getting, adding seats, or deleting a missing event', async () => {
     const service = createEventService(makeEventRepo(), makeBookingRepo());
     await expect(service.getEventById(99)).rejects.toThrow(NotFoundError);
+    await expect(service.addSeats(99, 10)).rejects.toThrow(NotFoundError);
     await expect(service.deleteEvent(99)).rejects.toThrow(NotFoundError);
   });
 });
